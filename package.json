@@ -1,0 +1,37 @@
+{
+  "name": "lana-ai-db-visualizer",
+  "productName": "Lana AI Database Visualizer",
+  "version": "1.0.0",
+  "description": "PostgreSQL Database Visualizer for Lana AI",
+  "main": "electron-main.js",
+  "author": {
+    "name": "Red Rooster Technologies",
+    "email": "support@redroostertec.com"
+  },
+  "license": "Proprietary",
+  "scripts": {
+    "start": "electron electron-main.js",
+    "dev": "NODE_ENV=development electron electron-main.js",
+    "build:mac": "electron-builder --mac",
+    "build:win": "electron-builder --win",
+    "build:linux": "electron-builder --linux"
+  },
+  "keywords": [
+    "database",
+    "visualizer",
+    "postgresql",
+    "electron"
+  ],
+  "dependencies": {
+    "electron-store": "^8.2.0",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "electron": "^32.0.0",
+    "electron-builder": "^25.0.0",
+    "electron-reload": "^2.0.0-alpha.1"
+  }
+}
+
+
+

@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lana AI Database Visualizer</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://unpkg.com/vis-network@latest/dist/vis-network.min.js"></script>
+  <link href="https://cdn.jsdelivr.net/npm/jsoneditor@9.10.2/dist/jsoneditor.min.css" rel="stylesheet" type="text/css">
+  <script src="https://cdn.jsdelivr.net/npm/jsoneditor@9.10.2/dist/jsoneditor.min.js"></script>
+</head>
+<body>
+  <!-- Connection Modal -->
+  <div id="connectionModal" class="modal">
+    <div class="modal-content">
+      <h2>Database Connection</h2>
+      <form id="connectionForm">
+        <div class="form-group">
+          <label for="dbHost">Host:</label>
+          <input type="text" id="dbHost" value="127.0.0.1" required>
+        </div>
+        <div class="form-group">
+          <label for="dbPort">Port:</label>
+          <input type="number" id="dbPort" value="5432" required>
+        </div>
+        <div class="form-group">
+          <label for="dbDatabase">Database:</label>
+          <input type="text" id="dbDatabase" value="lana_chef" required>
+        </div>
+        <div class="form-group">
+          <label for="dbUser">User:</label>
+          <input type="text" id="dbUser" value="redroostertechnologies" required>
+        </div>
+        <div class="form-group">
+          <label for="dbPassword">Password:</label>
+          <input type="password" id="dbPassword" placeholder="Leave blank (trust authentication)" autocomplete="off">
+          <small style="color: var(--text-secondary); display: block; margin-top: 0.25rem;">No password required for local trust authentication</small>
+        </div>
+        <div class="form-group">
+          <label>
+            <input type="checkbox" id="dbSSL"> Use SSL
+          </label>
+          <small style="color: var(--text-secondary); display: block; margin-top: 0.25rem;">Not required for local connections</small>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Connect</button>
+          <button type="button" class="btn btn-secondary" id="cancelConnection">Cancel</button>
+        </div>
+      </form>
+      <div id="connectionError" class="error-message"></div>
+    </div>
+  </div>
+
+  <!-- Edit Row Modal -->
+  <div id="editRowModal" class="modal" style="display: none;">
+    <div class="modal-content modal-content-scrollable">
+      <h2 id="editRowModalTitle">Edit Row</h2>
+      <form id="editRowForm">
+        <div id="editRowFields" class="form-fields">
+          <!-- Dynamic fields will be inserted here -->
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary" id="saveRowBtn">Save</button>
+          <button type="button" class="btn btn-secondary" id="cancelEditBtn">Cancel</button>
+        </div>
+      </form>
+      <div id="editRowError" class="error-message"></div>
+    </div>
+  </div>
+
+  <!-- JSON Editor Modal -->
+  <div id="jsonEditorModal" class="modal" style="display: none;">
+    <div class="modal-content" style="max-width: 800px; max-height: 90vh;">
+      <h2 id="jsonEditorModalTitle">Edit JSON</h2>
+      <div id="jsonEditorContainer" style="width: 100%; min-height: 400px; max-height: 600px; overflow: auto; margin-bottom: 1rem;"></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-primary" id="saveJsonBtn">Save</button>
+        <button type="button" class="btn btn-secondary" id="cancelJsonBtn">Cancel</button>
+      </div>
+      <div id="jsonEditorError" class="error-message"></div>
+    </div>
+  </div>
+
+  <!-- Confirm Delete Modal -->
+  <div id="confirmDeleteModal" class="modal" style="display: none;">
+    <div class="modal-content">
+      <h2>Confirm Delete</h2>
+      <p id="confirmDeleteMessage">Are you sure you want to delete this row?</p>
+      <div class="form-actions">
+        <button type="button" class="btn btn-danger" id="confirmDeleteBtn">Delete</button>
+        <button type="button" class="btn btn-secondary" id="cancelDeleteBtn">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Layout -->
+  <div class="app-container">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h1>DB Visualizer</h1>
+        <div class="header-actions">
+          <button id="refreshAllBtn" class="btn btn-small btn-primary" style="display: none;" title="Refresh all data">
+            <span class="refresh-icon">↻</span> Refresh
+          </button>
+          <button id="disconnectBtn" class="btn btn-small btn-danger" style="display: none;">Disconnect</button>
+        </div>
+      </div>
+      
+      <nav class="sidebar-nav">
+        <div class="nav-section">
+          <h3>Navigation</h3>
+          <ul>
+            <li><a href="#" data-view="schemas" class="nav-link active">Schemas</a></li>
+            <li><a href="#" data-view="tables" class="nav-link">Tables</a></li>
+            <li><a href="#" data-view="relationships" class="nav-link">Relationships</a></li>
+            <li><a href="#" data-view="migrations" class="nav-link">Migrations</a></li>
+            <li><a href="#" data-view="jobs" class="nav-link">pg-boss Jobs</a></li>
+            <li><a href="#" data-view="roles" class="nav-link">Roles</a></li>
+            <li><a href="#" data-view="indexes" class="nav-link">Indexes</a></li>
+          </ul>
+        </div>
+        
+        <div class="nav-section" id="schemaList" style="display: none;">
+          <h3>Schemas</h3>
+          <ul id="schemaItems"></ul>
+        </div>
+        
+        <div class="nav-section" id="tableList" style="display: none;">
+          <h3>Tables</h3>
+          <ul id="tableItems"></ul>
+        </div>
+      </nav>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <div id="welcomeView" class="view">
+        <div class="welcome-content">
+          <h2>Welcome to Database Visualizer</h2>
+          <p>Connect to your PostgreSQL database to start exploring.</p>
+          <button id="connectBtn" class="btn btn-primary btn-large">Connect to Database</button>
+        </div>
+      </div>
+
+      <!-- Schemas View -->
+      <div id="schemasView" class="view" style="display: none;">
+        <div class="view-header">
+          <h2>Schemas</h2>
+        </div>
+        <div class="view-content">
+          <div id="schemasList" class="card-grid"></div>
+        </div>
+      </div>
+
+      <!-- Tables View -->
+      <div id="tablesView" class="view" style="display: none;">
+        <div class="view-header">
+          <h2>Tables</h2>
+          <div class="view-header-controls">
+            <input type="text" id="tableSearchInput" class="search-input" placeholder="Search tables...">
+            <div class="view-toggle">
+              <button id="gridViewBtn" class="btn btn-small view-toggle-btn active" title="Grid View">
+                <span>⊞</span>
+              </button>
+              <button id="listViewBtn" class="btn btn-small view-toggle-btn" title="List View">
+                <span>☰</span>
+              </button>
+            </div>
+            <select id="schemaSelector" class="select-input"></select>
+          </div>
+        </div>
+        <div class="view-content">
+          <div id="tablesList" class="card-grid"></div>
+        </div>
+      </div>
+
+      <!-- Table Detail View -->
+      <div id="tableDetailView" class="view" style="display: none;">
+        <div class="view-header">
+          <button id="backToTables" class="btn btn-secondary">← Back to Tables</button>
+          <h2 id="tableDetailTitle"></h2>
+        </div>
+        <div class="view-content">
+          <div class="tabs">
+            <button class="tab-btn active" data-tab="columns">Columns</button>
+            <button class="tab-btn" data-tab="data">Data</button>
+            <button class="tab-btn" data-tab="relationships">Relationships</button>
+            <button class="tab-btn" data-tab="indexes">Indexes</button>
+          </div>
+          
+          <div id="columnsTab" class="tab-content active">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Type</th>
+                  <th>Nullable</th>
+                  <th>Default</th>
+                </tr>
+              </thead>
+              <tbody id="columnsTableBody"></tbody>
+            </table>
+          </div>
+          
+          <div id="dataTab" class="tab-content">
+            <div class="data-info">
+              <span id="rowCount"></span>
+              <div class="data-actions">
+                <button id="deleteSelectedBtn" class="btn btn-small btn-danger" style="display: none;" title="Delete Selected Rows">Delete Selected</button>
+                <button id="undoBtn" class="btn btn-small" disabled title="Undo (Ctrl+Z)">↶ Undo</button>
+                <button id="redoBtn" class="btn btn-small" disabled title="Redo (Ctrl+Y)">↷ Redo</button>
+                <button id="addRowBtn" class="btn btn-small btn-primary">Add Row</button>
+                <button id="refreshData" class="btn btn-small">Refresh</button>
+              </div>
+            </div>
+            <div id="paginationControls" class="pagination-controls" style="display: none;">
+              <button id="firstPageBtn" class="btn btn-small" disabled>« First</button>
+              <button id="prevPageBtn" class="btn btn-small" disabled>‹ Prev</button>
+              <span id="pageInfo" class="page-info">Page 1 of 1</span>
+              <button id="nextPageBtn" class="btn btn-small" disabled>Next ›</button>
+              <button id="lastPageBtn" class="btn btn-small" disabled>Last »</button>
+            </div>
+            <div class="table-container">
+              <table class="data-table" id="dataTable">
+                <thead id="dataTableHead"></thead>
+                <tbody id="dataTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+          
+          <div id="relationshipsTab" class="tab-content">
+            <div class="table-relationships-info">
+              <div class="relationship-section">
+                <h4>Referenced By (Incoming)</h4>
+                <div id="tableDetailIncomingRelationships" class="relationship-list"></div>
+              </div>
+              <div class="relationship-section">
+                <h4>References (Outgoing)</h4>
+                <div id="tableDetailOutgoingRelationships" class="relationship-list"></div>
+              </div>
+            </div>
+          </div>
+          
+          <div id="indexesTab" class="tab-content">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Index Name</th>
+                  <th>Definition</th>
+                  <th>Unique</th>
+                </tr>
+              </thead>
+              <tbody id="indexesTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Relationships View -->
+      <div id="relationshipsView" class="view" style="display: none;">
+        <div class="view-header">
+          <h2>Table Relationships</h2>
+          <select id="relationshipSchemaSelector" class="select-input"></select>
+          <button id="refreshRelationships" class="btn btn-small">Refresh</button>
+          <button id="clearTableFocusBtn" class="btn btn-small btn-secondary" style="display: none;">Clear Focus</button>
+        </div>
+        <div class="view-content">
+          <div class="graph-controls">
+            <div class="zoom-controls">
+              <button id="zoomInBtn" class="btn btn-small" title="Zoom In">+</button>
+              <button id="zoomOutBtn" class="btn btn-small" title="Zoom Out">−</button>
+              <button id="resetZoomBtn" class="btn btn-small" title="Reset View">⌂</button>
+              <span class="zoom-level" id="zoomLevel">100%</span>
+            </div>
+            <div class="graph-help">
+              <span>💡 Click a table to focus on its relationships • Use mouse wheel to zoom, drag to pan</span>
+            </div>
+          </div>
+          <div id="relationshipsGraph" style="width: 100%; height: 600px; border: 1px solid #333; background: var(--bg-primary); position: relative;"></div>
+          <div id="tableFocusDetail" class="table-focus-detail" style="display: none;">
+            <h3 id="focusedTableName"></h3>
+            <div class="table-relationships-info">
+              <div class="relationship-section">
+                <h4>Referenced By (Incoming)</h4>
+                <div id="incomingRelationships" class="relationship-list"></div>
+              </div>
+              <div class="relationship-section">
+                <h4>References (Outgoing)</h4>
+                <div id="outgoingRelationships" class="relationship-list"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Roles View -->
+      <div id="rolesView" class="view" style="display: none;">
+        <div class="view-header">
+          <h2>Database Roles</h2>
+        </div>
+        <div class="view-content">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Role Name</th>
+                <th>Superuser</th>
+                <th>Create Role</th>
+                <th>Create DB</th>
+                <th>Can Login</th>
+                <th>Replication</th>
+              </tr>
+            </thead>
+            <tbody id="rolesTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Jobs View (pg-boss) -->
+      <div id="jobsView" class="view" style="display: none;">
+        <div class="view-header">
+          <h2>pg-boss Jobs</h2>
+          <div class="view-header-controls">
+            <select id="jobsSchemaSelector" class="select-input">
+              <option value="pgboss">pgboss</option>
+              <option value="public">public</option>
+            </select>
+            <select id="jobsStateFilter" class="select-input">
+              <option value="">All States</option>
+              <option value="created">Created</option>
+              <option value="retry">Retry</option>
+              <option value="active">Active</option>
+              <option value="completed">Completed</option>
+              <option value="expired">Expired</option>
+              <option value="cancelled">Cancelled</option>
+              <option value="failed">Failed</option>
+            </select>
+            <button id="refreshJobs" class="btn btn-small">Refresh</button>
+          </div>
+        </div>
+        <div class="view-content">
+          <div id="jobsContainer">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Name</th>
+                  <th>State</th>
+                  <th>Priority</th>
+                  <th>Created</th>
+                  <th>Started</th>
+                  <th>Completed</th>
+                  <th>Retry Count</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="jobsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Job Detail Modal -->
+      <div id="jobDetailModal" class="modal" style="display: none;">
+        <div class="modal-content modal-content-scrollable" style="max-width: 900px;">
+          <h2 id="jobDetailTitle">Job Details</h2>
+          <div id="jobDetailContent"></div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" id="closeJobDetailBtn">Close</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Column Filter Modal -->
+      <div id="columnFilterModal" class="modal" style="display: none;">
+        <div class="modal-content" style="max-width: 500px;">
+          <h2 id="columnFilterTitle">Filter Column</h2>
+          <div class="form-fields">
+            <div class="form-field">
+              <label for="filterOperator">Filter Type:</label>
+              <select id="filterOperator" class="select-input">
+                <option value="equals">Equals</option>
+                <option value="not_equals">Not Equals</option>
+                <option value="contains">Contains</option>
+                <option value="not_contains">Does Not Contain</option>
+                <option value="starts_with">Starts With</option>
+                <option value="ends_with">Ends With</option>
+                <option value="greater_than">Greater Than</option>
+                <option value="less_than">Less Than</option>
+                <option value="greater_equal">Greater Than or Equal</option>
+                <option value="less_equal">Less Than or Equal</option>
+                <option value="is_null">Is Null</option>
+                <option value="is_not_null">Is Not Null</option>
+              </select>
+            </div>
+            <div class="form-field" id="filterValueField">
+              <label for="filterValue">Value:</label>
+              <input type="text" id="filterValue" class="form-input" placeholder="Enter filter value">
+            </div>
+            <div class="form-field" id="filterUniqueValuesField" style="display: none;">
+              <label>Unique Values (click to select):</label>
+              <div id="filterUniqueValuesList" class="filter-unique-values-list"></div>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-primary" id="applyFilterBtn">Apply Filter</button>
+            <button type="button" class="btn btn-secondary" id="clearFilterBtn">Clear Filter</button>
+            <button type="button" class="btn btn-secondary" id="cancelFilterBtn">Cancel</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Indexes View -->
+      <div id="indexesView" class="view" style="display: none;">
+        <div class="view-header">
+          <h2>Indexes</h2>
+          <select id="indexesSchemaSelector" class="select-input"></select>
+        </div>
+        <div class="view-content">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Table</th>
+                <th>Index Name</th>
+                <th>Definition</th>
+                <th>Unique</th>
+              </tr>
+            </thead>
+            <tbody id="indexesViewTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Migrations View -->
+      <div id="migrationsView" class="view" style="display: none;">
+        <div class="view-header">
+          <h2>Migrations</h2>
+          <button id="manageMigrationSourcesBtn" class="btn btn-secondary btn-small">Manage Sources</button>
+        </div>
+        <div class="view-content">
+          <div id="migrationSourcesList" class="migration-sources"></div>
+          <div id="migrationsList" class="migrations-grid"></div>
+        </div>
+      </div>
+
+      <!-- Migration Detail View -->
+      <div id="migrationDetailView" class="view" style="display: none;">
+        <div class="view-header">
+          <button id="backToMigrations" class="btn btn-secondary">← Back to Migrations</button>
+          <h2 id="migrationDetailTitle"></h2>
+        </div>
+        <div class="view-content">
+          <div class="migration-info" id="migrationInfo"></div>
+          <div class="migration-diff-container">
+            <div class="diff-header">
+              <h3>Database Impact</h3>
+            </div>
+            <div id="migrationDiff" class="migration-diff"></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Migration Sources Modal -->
+  <div id="migrationSourcesModal" class="modal" style="display: none;">
+    <div class="modal-content">
+      <h2>Migration Sources</h2>
+      <div id="migrationSourcesListModal" class="migration-sources-list"></div>
+      <div class="form-actions">
+        <button id="addMigrationSourceBtn" class="btn btn-primary">Add Source</button>
+        <button id="closeMigrationSourcesModal" class="btn btn-secondary">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="migration-parser.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
+
